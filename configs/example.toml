@@ -1,0 +1,155 @@
+report_dir = "reports"
+database_path = "data/tradebot.sqlite3"
+ai_behavior_path = "data/ai_behavior.json"
+
+[strategy]
+rebalance_threshold_pct = 0.01
+# Rebalance targets stay conservative, but AI strategies can trade this broader
+# major-stock universe when broker quotes/options are available.
+allowed_symbols = [
+  "SPY", "QQQ", "IWM", "DIA", "SGOV",
+  "AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "GOOG", "AVGO", "TSLA",
+  "JPM", "V", "MA", "UNH", "LLY", "XOM", "COST", "HD", "PG", "JNJ",
+  "WMT", "ORCL", "NFLX", "ABBV", "BAC", "KO", "MRK", "CVX", "CRM",
+  "AMD", "ADBE", "CSCO", "PEP", "TMO", "MCD", "ACN", "LIN", "WFC",
+  "GE", "ABT", "QCOM", "TXN", "INTU", "AMGN", "ISRG", "DIS", "IBM",
+  "NOW", "PM", "CAT", "GS", "MS", "RTX", "NEE", "SPGI", "LOW",
+  "BKNG", "HON", "PFE", "AMAT", "BLK", "SYK", "LMT", "TJX", "DE",
+  "GILD", "ADP", "ELV", "COP", "MU", "PANW", "PLTR", "UBER"
+]
+
+[strategy.target_allocations]
+SPY = 0.45
+QQQ = 0.25
+SGOV = 0.20
+
+[risk]
+max_order_notional = 100000
+max_cycle_notional = 0
+max_orders_per_cycle = 0
+max_position_pct = 0.30           # max single ETF/cash position
+max_single_name_pct = 0.10        # tight cap on individual stocks
+max_sector_pct = 0.35             # max combined exposure to one GICS-lite sector
+min_positions_for_concentration = 4   # need >=4 distinct names before any >5% single-name
+cash_reserve_pct = 0.00
+min_trade_notional = 25
+price_slippage_pct = 0.003
+allow_buys = true
+allow_sells = true
+risk_per_trade_pct = 0.0075       # 0.75% of equity risked per ATR-stop trade
+fractional_kelly = 0.25           # safety scaling on Kelly outputs
+daily_drawdown_pause_pct = 0.05   # pause new BUYs once drawdown from peak >5%
+drawdown_flat_pct = 0.10          # consider going flat at 10% drawdown
+loss_streak_cooldown = 3          # halt new BUYs after 3 consecutive losing cycles
+stop_atr_multiple = 2.5           # default ATR-multiple stop for exit plans
+target_r_multiple = 3.0           # default R-multiple target
+time_stop_days = 20               # default stale-thesis cutoff
+
+[permissions]
+asset_classes = ["equity", "etf", "option"]
+allow_options = true
+allow_naked_options = true
+allow_spreads = true
+paper_only = true
+
+[live_trading]
+enabled = false
+acknowledgement_env = "TRADEBOT_LIVE_ACK"
+acknowledgement_phrase = "I_UNDERSTAND_REAL_MONEY_RISK"
+require_cli_ack = true
+allow_ai_strategy = false
+allow_autonomous = false
+# Set to a positive value to refuse live execution above that account equity.
+max_account_equity = 0
+
+[options]
+profile = "yolo_paper"
+allowed_underlyings = [
+  "SPY", "QQQ", "IWM", "DIA",
+  "AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "AVGO", "TSLA",
+  "JPM", "V", "MA", "LLY", "XOM", "COST", "HD", "NFLX", "AMD", "CRM",
+  "QCOM", "DIS", "GS", "MS", "AMAT", "PANW", "PLTR", "UBER"
+]
+min_dte = 0
+max_dte = 45
+contract_limit = 100
+max_contracts_per_order = 10
+max_estimated_premium_per_order = 100000
+allow_long_calls = true
+allow_long_puts = true
+allow_short_calls = true
+allow_short_puts = true
+allow_0dte = true
+
+[ai_behavior]
+prompt_preset = "quant_options_growth"
+system_prompt = "You are a diversified quant-options paper-trading engine. Build a portfolio of 6-12 high-conviction single-name positions plus a small ETF/cash buffer, and only use options when the contract analytics prove the payoff is superior to stock. Use candidate_rankings as the primary equity buy menu, but for every option trade explicitly evaluate option_contracts[*].analytics: Greeks, IV, theoretical value, liquidity_score, theta_pct_of_premium_per_day, gamma_risk_score, Monte Carlo scenario, realized-vs-implied calibration, volatility-surface skew/curvature, and Heston-style stochastic-volatility forecast. Prefer liquid contracts with clear convexity, acceptable theta burn, and a favorable IV regime. SELL/TRIM proactively: every cycle, review portfolio_context.positions[*].exit_plan and portfolio_option_exposure for stale, short-gamma, high-theta, or over-concentrated risk."
+goal = "Build a diversified, vol-targeted growth portfolio that outperforms SPY+QQQ on Sortino/Calmar while using options only when liquidity, Greeks, IV, stochastic-volatility diagnostics, and Monte Carlo scenarios justify the convexity."
+style = "quant_options_growth"
+time_horizon = "swing"
+benchmark_goal = "Outperform SPY+QQQ on Sortino and Calmar over rolling 60d windows; minimise drawdown, option theta bleed, and unfilled orders while still adding alpha through name and contract selection."
+custom_instructions = "Each cycle, do four passes in order: (1) PORTFOLIO REVIEW — scan existing positions for exit_plan recommendations and portfolio_option_exposure Greeks/theta/vega. (2) CANDIDATE SELECTION — pick 0-3 names from top_buys that improve sector diversification or replace exited positions. (3) OPTIONS CHECK — use an option only if liquidity_score, IV-vs-realized regime, model_edge_pct, Monte Carlo payoff, and gamma/theta profile beat the underlying. (4) SIZING — default to suggested_notional for equity or premium-defined small option exposure; deviate only with explicit justification. Cash is valid when edge is weak."
+prefer_options = true
+prefer_0dte = false
+allow_contrarian = true
+
+[market_context]
+enabled = true
+include_alpaca_context = true
+include_public_news = true
+include_public_market_data = true
+include_technical_indicators = true
+include_macro_indicators = true
+include_intraday_microstructure = true
+include_public_alt_data = true
+include_decision_memory = true
+request_timeout_seconds = 4
+technical_range = "3mo"
+macro_symbols = ["SPY", "QQQ", "IWM", "TLT", "GLD", "USO", "UUP", "^VIX", "^VIX3M", "^VVIX", "^TNX", "^IRX", "HYG", "LQD"]
+max_news_items_per_symbol = 5
+max_macro_items = 8
+max_symbols = 12
+max_macro_symbols = 14
+max_alt_data_items_per_symbol = 3
+max_prompt_news_items = 12
+max_prompt_macro_items = 6
+max_prompt_option_contracts = 40
+max_prompt_memory_items = 5
+
+[autonomous]
+mode = "smart"
+open_delay_minutes = 10
+min_cycle_minutes = 5
+max_cycle_minutes = 45
+midday_min_cycle_minutes = 20
+closing_new_risk_cutoff = "15:45"
+error_cooldown_minutes = 10
+rejection_cooldown_minutes = 15
+trigger_sensitivity = "balanced"
+
+[simulated]
+initial_cash = 100000
+default_price = 100
+
+[simulated.prices]
+SPY = 520
+QQQ = 440
+SGOV = 100
+
+[simulated.positions]
+SPY = 20
+
+[alpaca]
+paper = true
+# Prefer env vars:
+# ALPACA_API_KEY=...
+# ALPACA_SECRET_KEY=...
+
+[opencode]
+model = "openai/gpt-5.5"
+fallback_models = ["openai/gpt-5.4-mini", "opencode/deepseek-v4-flash-free"]
+variant = "medium"
+timeout_seconds = 60
+enable_critic = true
+max_prompt_preview_chars = 2000
+# attach_url = "http://localhost:4096"

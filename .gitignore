@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.coverage
+.build/
+dist/
+data/
+reports/*.jsonl
+reports/*.md
