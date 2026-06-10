@@ -20,6 +20,8 @@ enum PythonBridgeError: Error, LocalizedError {
     }
 }
 
+/// Shells into the Python CLI (`tradebot.cli`), which in turn drives the
+/// headless Claude Code session that talks to the Robinhood MCP.
 struct PythonBridge {
     var root: URL
     var pythonExecutable: URL
@@ -38,90 +40,52 @@ struct PythonBridge {
         self.pythonExecutable = pythonExecutable
     }
 
-    func status(broker: String) async throws -> BotStatus {
-        try await decode(BotStatus.self, args: baseArgs(broker: broker) + ["status", "--json"])
+    func status() async throws -> AgentStatus {
+        try await decode(AgentStatus.self, args: baseArgs() + ["status", "--json"])
     }
 
-    func runCycle(broker: String, execute: Bool, strategy: String) async throws -> CycleReport {
-        var args = baseArgs(broker: broker) + ["run-cycle", "--json", "--strategy", strategy]
-        if execute { args.append("--execute") }
-        return try await decode(CycleReport.self, args: args)
+    func runCycle(mode: String?) async throws -> AgentDecision {
+        var args = baseArgs() + ["run", "--json"]
+        if let mode { args.append(contentsOf: ["--mode", mode]) }
+        return try await decode(AgentDecision.self, args: args)
     }
 
-    func manualTicket(broker: String) async throws -> ManualTicketResponse {
-        try await decode(ManualTicketResponse.self, args: baseArgs(broker: broker) + ["manual-ticket", "--json"])
-    }
-
-    func snapshot(broker: String) async throws {
-        _ = try await run(args: baseArgs(broker: broker) + ["snapshot", "--json"])
-    }
-
-    func history(broker: String) async throws -> HistoryResponse {
-        try await decode(HistoryResponse.self, args: baseArgs(broker: broker) + ["history", "--json"])
-    }
-
-    func backtest(
-        broker: String,
-        dataRange: String,
-        rebalanceEveryDays: Int
-    ) async throws -> BacktestResult {
-        let args = baseArgs(broker: broker) + [
-            "backtest", "--json",
-            "--data-range", dataRange,
-            "--rebalance-every-days", "\(rebalanceEveryDays)",
-        ]
-        return try await decode(BacktestResult.self, args: args)
-    }
-
-    func behavior(broker: String) async throws -> AIBehaviorResponse {
-        try await decode(AIBehaviorResponse.self, args: baseArgs(broker: broker) + ["behavior", "--json"])
-    }
-
-    func updateBehavior(_ behavior: AIBehaviorSettings, broker: String) async throws -> AIBehaviorResponse {
-        let encoder = JSONEncoder()
-        let data = try encoder.encode(behavior)
-        guard let payload = String(data: data, encoding: .utf8) else {
-            throw PythonBridgeError.emptyOutput
-        }
-        return try await decode(
-            AIBehaviorResponse.self,
-            args: baseArgs(broker: broker) + ["behavior", "--json", "--set-json", payload]
+    func history(limit: Int = 30) async throws -> AgentHistoryResponse {
+        try await decode(
+            AgentHistoryResponse.self,
+            args: baseArgs() + ["history", "--json", "--limit", "\(limit)"]
         )
     }
 
+    func equity() async throws -> AgentEquityResponse {
+        try await decode(AgentEquityResponse.self, args: baseArgs() + ["equity", "--json"])
+    }
+
     func daemonEvents(
-        broker: String,
-        execute: Bool,
-        strategy: String,
-        intervalSeconds: Int,
-        autoMode: String,
-        settings: SmartAutoLaunchSettings? = nil,
-        dryRunScheduler: Bool = false,
-        onEvent: @escaping @Sendable (DaemonEvent) async -> Void
+        mode: String?,
+        intervalMinutes: Int,
+        onEvent: @escaping @Sendable (AgentDaemonEvent) async -> Void
     ) async throws {
-        var args = baseArgs(broker: broker) + [
+        var args = baseArgs() + [
             "daemon",
             "--json-events",
-            "--strategy",
-            strategy,
-            "--interval-seconds",
-            "\(intervalSeconds)",
-            "--auto-mode",
-            autoMode,
+            "--interval-minutes",
+            "\(intervalMinutes)",
         ]
-        if execute { args.append("--execute") }
-        if dryRunScheduler { args.append("--dry-run-scheduler") }
-        if let settings {
-            args.append(contentsOf: settings.cliArgs)
-        }
+        if let mode { args.append(contentsOf: ["--mode", mode]) }
         let process = makeProcess(args: args)
         let pipe = Pipe()
         process.standardOutput = pipe
+        // Share the stdout pipe: an unread stderr pipe can fill and deadlock
+        // the daemon; the JSON decoder below simply skips non-JSON lines.
         process.standardError = pipe
         try process.run()
+        defer {
+            if process.isRunning { process.terminate() }
+        }
         for try await line in pipe.fileHandleForReading.bytes.lines {
             guard let data = line.data(using: .utf8) else { continue }
-            if let event = try? JSONDecoder().decode(DaemonEvent.self, from: data) {
+            if let event = try? JSONDecoder().decode(AgentDaemonEvent.self, from: data) {
                 await onEvent(event)
             }
             if Task.isCancelled {
@@ -183,14 +147,12 @@ struct PythonBridge {
         }.value
     }
 
-    func baseArgs(broker: String) -> [String] {
+    func baseArgs() -> [String] {
         [
             "-m",
             "tradebot.cli",
             "--config",
             "configs/example.toml",
-            "--broker",
-            broker,
         ]
     }
 
@@ -238,9 +200,9 @@ struct PythonBridge {
     }
 
     private static func commandTimeoutSeconds(for args: [String]) -> Int {
-        if args.contains("run-cycle") { return 180 }
-        // Backtests fetch multiple symbols' multi-year history over the network.
-        if args.contains("backtest") { return 120 }
+        // A full agent cycle is a headless Claude Code session doing real
+        // research; give it the same ceiling as the Python-side timeout.
+        if args.contains("run") { return 1800 }
         return 30
     }
 
@@ -267,11 +229,8 @@ struct PythonBridge {
             "LC_CTYPE",
             "TRADEBOT_ROOT",
             "TRADEBOT_PYTHON",
-            "OPENCODE_BIN",
-            "OPENCODE_ATTACH_URL",
-            "OPENAI_API_KEY",
-            "ALPACA_API_KEY",
-            "ALPACA_SECRET_KEY",
+            "CLAUDE_BIN",
+            "ROBINHOOD_AGENT_ACCOUNT",
         ] {
             if let value = existing[key], !value.isEmpty {
                 environment[key] = value
@@ -279,11 +238,12 @@ struct PythonBridge {
         }
         let searchPaths = executableSearchPaths(existing: existing)
         environment["PATH"] = mergePath(existing["PATH"], with: searchPaths)
-        if environment["OPENCODE_BIN"] == nil,
-           let opencodeURL = findExecutable(named: "opencode", searchPaths: searchPaths) {
-            environment["OPENCODE_BIN"] = opencodeURL.path
+        // The agent shells out to the Claude Code CLI; resolve it explicitly
+        // because a Finder-launched app starts with a bare PATH.
+        if environment["CLAUDE_BIN"] == nil,
+           let claudeURL = findExecutable(named: "claude", searchPaths: searchPaths) {
+            environment["CLAUDE_BIN"] = claudeURL.path
         }
-        environment["TRADEBOT_SKIP_OPENCODE_MODEL_CHECK"] = "1"
         return environment
     }
 
@@ -341,12 +301,9 @@ struct PythonBridge {
     }
 
     static func likelyDevelopmentRoots() -> [URL] {
-        let fileManager = FileManager.default
-        let home = fileManager.homeDirectoryForCurrentUser
+        let home = FileManager.default.homeDirectoryForCurrentUser
         return [
-            home.appendingPathComponent("Documents/Projects/AI/ai trader", isDirectory: true),
-            home.appendingPathComponent("Documents/ai trader", isDirectory: true),
-            home.appendingPathComponent("ai trader", isDirectory: true),
+            home.appendingPathComponent("Documents/Projects/AI/ai-trader-claude", isDirectory: true),
         ]
     }
 
@@ -356,6 +313,7 @@ struct PythonBridge {
         var paths = splitPath(existing["PATH"])
         paths.append(contentsOf: [
             home.appendingPathComponent(".local/bin").path,
+            home.appendingPathComponent(".claude/local").path,
             home.appendingPathComponent(".bun/bin").path,
             "/opt/homebrew/bin",
             "/usr/local/bin",
@@ -422,29 +380,5 @@ struct PythonBridge {
             }
         }
         return nil
-    }
-}
-
-struct SmartAutoLaunchSettings {
-    var openDelayMinutes: Int
-    var minCycleMinutes: Int
-    var maxCycleMinutes: Int
-    var middayMinCycleMinutes: Int
-    var closingNewRiskCutoff: String
-    var errorCooldownMinutes: Int
-    var rejectionCooldownMinutes: Int
-    var triggerSensitivity: String
-
-    var cliArgs: [String] {
-        [
-            "--open-delay-minutes", "\(openDelayMinutes)",
-            "--min-cycle-minutes", "\(minCycleMinutes)",
-            "--max-cycle-minutes", "\(maxCycleMinutes)",
-            "--midday-min-cycle-minutes", "\(middayMinCycleMinutes)",
-            "--closing-new-risk-cutoff", closingNewRiskCutoff,
-            "--error-cooldown-minutes", "\(errorCooldownMinutes)",
-            "--rejection-cooldown-minutes", "\(rejectionCooldownMinutes)",
-            "--trigger-sensitivity", triggerSensitivity,
-        ]
     }
 }

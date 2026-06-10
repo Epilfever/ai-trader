@@ -232,7 +232,7 @@ extension Pill {
 
 /// Always-visible banner declaring the current trading mode. The single most
 /// important safety affordance: the user must never be unsure whether an action
-/// touches real money. Color escalates from slate (backtest) to red (live).
+/// touches real money: cyan research vs. full-bleed red trade.
 struct ModeBanner: View {
     var mode: TradingMode
     var locked: Bool
@@ -259,13 +259,13 @@ struct ModeBanner: View {
                     .background(.background.opacity(0.35), in: Capsule())
             }
         }
-        .foregroundStyle(mode == .live ? Color.white : mode.tint)
+        .foregroundStyle(mode == .trade ? Color.white : mode.tint)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(mode == .live ? mode.tint : mode.tint.opacity(0.14))
+        .background(mode == .trade ? mode.tint : mode.tint.opacity(0.14))
         .overlay(alignment: .bottom) {
-            Rectangle().fill(mode.tint).frame(height: mode == .live ? 0 : 2)
+            Rectangle().fill(mode.tint).frame(height: mode == .trade ? 0 : 2)
         }
     }
 }
@@ -303,5 +303,60 @@ struct ConfidenceGauge: View {
             }
         }
         .frame(width: size, height: size)
+    }
+}
+
+struct HeaderView: View {
+    var title: String
+    var subtitle: String
+    var systemImage: String
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: systemImage)
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(Palette.portfolio)
+                .frame(width: 44, height: 44)
+                .background(
+                    LinearGradient(
+                        colors: [Palette.portfolio.opacity(0.18), Palette.portfolio.opacity(0.06)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing
+                    ),
+                    in: RoundedRectangle(cornerRadius: 10)
+                )
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.portfolio.opacity(0.25), lineWidth: 1))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.title.bold())
+                Text(subtitle)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+    }
+}
+
+struct ErrorBanner: View {
+    var message: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(Palette.negative)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Something went wrong")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.negative)
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.primary)
+                    .textSelection(.enabled)
+            }
+            Spacer()
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.negative.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.negative.opacity(0.3), lineWidth: 1))
     }
 }

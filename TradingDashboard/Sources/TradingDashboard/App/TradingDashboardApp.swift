@@ -7,33 +7,29 @@ struct TradingDashboardApp: App {
     @StateObject private var store = DashboardStore()
 
     var body: some Scene {
-        WindowGroup("AI Trading Dashboard") {
+        WindowGroup("Robinhood Agent") {
             ContentView()
                 .environmentObject(store)
                 .task {
                     await store.bootstrap()
                 }
-                .frame(minWidth: 1120, minHeight: 720)
+                .frame(minWidth: 1020, minHeight: 700)
         }
         .commands {
-            CommandMenu("Tradebot") {
-                Button("Refresh Status") {
+            CommandMenu("Agent") {
+                Button("Refresh") {
                     Task { await store.refreshAll() }
                 }
                 .keyboardShortcut("r")
 
-                Button("Dry Run Cycle") {
-                    Task { await store.runDryCycle() }
+                Button("Run Agent Cycle") {
+                    Task { await store.runAgentCycle() }
                 }
-                .keyboardShortcut("d")
+                .keyboardShortcut(.return, modifiers: [.command, .shift])
+                .disabled(store.agentRunning || store.agentDaemonRunning || store.executionLocked)
 
-                Button("Run Backtest") {
-                    Task { await store.runBacktest() }
-                }
-                .keyboardShortcut("b")
-
-                Button(store.daemonRunning ? "Stop Autonomous Mode" : "Start Autonomous Mode") {
-                    store.daemonRunning ? store.stopDaemon() : store.startAutonomousMode()
+                Button(store.agentDaemonRunning ? "Stop Autopilot" : "Start Autopilot") {
+                    store.agentDaemonRunning ? store.stopAgentDaemon() : store.startAgentDaemon()
                 }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
 
@@ -44,20 +40,14 @@ struct TradingDashboardApp: App {
             }
         }
 
-        Settings {
-            SettingsView()
-                .environmentObject(store)
-                .frame(minWidth: 720, minHeight: 760)
-        }
-
-        MenuBarExtra("Tradebot", systemImage: store.menuBarSystemImage) {
+        MenuBarExtra("Robinhood Agent", systemImage: store.menuBarSystemImage) {
             Text(store.statusLine)
             Divider()
             Button("Refresh") {
                 Task { await store.refreshAll() }
             }
-            Button(store.daemonRunning ? "Stop Autonomous" : "Start Autonomous") {
-                store.daemonRunning ? store.stopDaemon() : store.startAutonomousMode()
+            Button(store.agentDaemonRunning ? "Stop Autopilot" : "Start Autopilot") {
+                store.agentDaemonRunning ? store.stopAgentDaemon() : store.startAgentDaemon()
             }
             Button("Kill Switch") {
                 store.killSwitch()

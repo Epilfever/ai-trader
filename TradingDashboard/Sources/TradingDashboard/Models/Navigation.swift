@@ -1,83 +1,66 @@
 import SwiftUI
 
 enum DashboardSection: String, CaseIterable, Identifiable {
-    case command
-    case backtest
-    case aiTrader
+    case agent
+    case portfolio
     case performance
-    case holdings
-    case optionsAnalytics
-    case audit
+    case settings
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .command: "Command Center"
-        case .backtest: "Backtest"
-        case .aiTrader: "AI Trader"
+        case .agent: "Agent"
+        case .portfolio: "Portfolio"
         case .performance: "Performance"
-        case .holdings: "Holdings"
-        case .optionsAnalytics: "Options Analytics"
-        case .audit: "Orders & Audit"
+        case .settings: "Settings"
         }
     }
 
     var systemImage: String {
         switch self {
-        case .command: "command"
-        case .backtest: "clock.arrow.circlepath"
-        case .aiTrader: "brain.head.profile"
+        case .agent: "sparkles"
+        case .portfolio: "briefcase"
         case .performance: "chart.xyaxis.line"
-        case .holdings: "briefcase"
-        case .optionsAnalytics: "function"
-        case .audit: "list.bullet.rectangle"
+        case .settings: "gearshape"
         }
     }
 }
 
-/// The execution surface the app is operating against. Drives the always-on
-/// safety banner. Ordered from safest (research) to most dangerous (live).
+/// What the agent is allowed to do this session. Drives the always-on safety
+/// banner: research can never place orders; trade spends real money inside
+/// the Robinhood agentic account.
 enum TradingMode: String {
-    case backtest
-    case simulated
-    case paper
-    case live
+    case research
+    case trade
 
     var title: String {
         switch self {
-        case .backtest: "BACKTEST"
-        case .simulated: "SIMULATED"
-        case .paper: "PAPER TRADING"
-        case .live: "LIVE — REAL MONEY"
+        case .research: "RESEARCH"
+        case .trade: "TRADE — REAL ORDERS"
         }
     }
 
     var explanation: String {
         switch self {
-        case .backtest: "Historical replay. No account is touched."
-        case .simulated: "Local simulated account. No real orders, no real money."
-        case .paper: "Alpaca paper account. Orders are simulated by the broker; no real money."
-        case .live: "Real brokerage account. Orders use real money."
+        case .research:
+            "Order tools are not exposed to the agent. It researches and recommends only."
+        case .trade:
+            "The agent may place real equity orders in the Robinhood agentic account, capped by the guard."
         }
     }
 
     var systemImage: String {
         switch self {
-        case .backtest: "clock.arrow.circlepath"
-        case .simulated: "cpu"
-        case .paper: "doc.text"
-        case .live: "exclamationmark.triangle.fill"
+        case .research: "doc.text.magnifyingglass"
+        case .trade: "exclamationmark.triangle.fill"
         }
     }
 
-    /// Distinct, escalating color so the mode is recognizable at a glance.
     var tint: Color {
         switch self {
-        case .backtest: Color(red: 0.55, green: 0.55, blue: 0.62)   // slate
-        case .simulated: Color(red: 0.36, green: 0.78, blue: 0.98)  // cyan
-        case .paper: Color(red: 0.32, green: 0.82, blue: 0.55)      // green
-        case .live: Color(red: 0.95, green: 0.36, blue: 0.40)       // red
+        case .research: Color(red: 0.36, green: 0.78, blue: 0.98)  // cyan
+        case .trade: Color(red: 0.95, green: 0.36, blue: 0.40)     // red
         }
     }
 }
