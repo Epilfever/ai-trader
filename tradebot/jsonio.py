@@ -30,6 +30,6 @@ def dumps(data: Any, *, pretty: bool = False) -> str:
     )
 
 
-def print_json(data: Any) -> None:
-    print(dumps(data))
+def print_json(data: Any, *, flush: bool = False) -> None:
+    print(dumps(data), flush=flush)
 

@@ -9,3 +9,6 @@ dist/
 data/
 reports/*.jsonl
 reports/*.md
+# Agent cycle artifacts: decision records, session transcripts, spend ledger.
+# Contains account numbers — never commit.
+reports/agent/

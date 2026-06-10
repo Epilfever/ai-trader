@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tradebot"
-version = "0.1.0"
-description = "Broker-agnostic trading automation with Alpaca paper trading and manual execution reports."
+version = "2.0.0"
+description = "Claude Code agent for Robinhood Agentic Trading with hard local guardrails."
 requires-python = ">=3.11"
 dependencies = []
 

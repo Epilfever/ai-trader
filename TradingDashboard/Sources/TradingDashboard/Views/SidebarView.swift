@@ -11,7 +11,6 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
-        .navigationTitle("Tradebot")
+        .navigationTitle("Robinhood Agent")
     }
 }
-
